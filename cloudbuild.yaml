@@ -7,10 +7,10 @@ substitutions:
   _SMTP_HOST: mail.smtp2go.com
   _SMTP_PORT: '587'
   _SMTP_USER: iabtechlab
-  _SMTP_PASS: ''
+  _SMTP_PASS: ''   # Not used: read from Secret Manager (see availableSecrets)
   _EMAIL_FROM: IAB Tech Lab <support@iabtechlab.com>
   _EMAIL_TO: ''
-  _SLACK_WEBHOOK_URL: ''
+  _SLACK_WEBHOOK_URL: ''   # Not used: read from Secret Manager (see availableSecrets)
 
 steps:
   # 1. Build the Docker image
@@ -37,8 +37,13 @@ steps:
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     id: deploy
     waitFor: [push]
-    entrypoint: gcloud
+    entrypoint: 'bash'
+    secretEnv: ['SMTP_PASS', 'SLACK_WEBHOOK_URL']
     args:
+      - '-c'
+      - 'v="$$1"; shift; exec gcloud "$$@" "--set-env-vars=^|^$$v|SMTP_PASS=$$SMTP_PASS|SLACK_WEBHOOK_URL=$$SLACK_WEBHOOK_URL"'
+      - 'bash'   # becomes $0
+      - 'SPREADSHEET_ID=${_SPREADSHEET_ID}|SMTP_HOST=${_SMTP_HOST}|SMTP_PORT=${_SMTP_PORT}|SMTP_USER=${_SMTP_USER}|EMAIL_FROM=${_EMAIL_FROM}|EMAIL_TO=${_EMAIL_TO}'   # becomes $1: the ordinary settings, passed through unchanged
       - run
       - deploy
       - ${_SERVICE}
@@ -46,7 +51,6 @@ steps:
       - --region=${_REGION}
       - --service-account=${_SA}
       - --no-allow-unauthenticated
-      - --set-env-vars=^|^SPREADSHEET_ID=${_SPREADSHEET_ID}|SMTP_HOST=${_SMTP_HOST}|SMTP_PORT=${_SMTP_PORT}|SMTP_USER=${_SMTP_USER}|SMTP_PASS=${_SMTP_PASS}|EMAIL_FROM=${_EMAIL_FROM}|EMAIL_TO=${_EMAIL_TO}|SLACK_WEBHOOK_URL=${_SLACK_WEBHOOK_URL}
       - --quiet
 
 images:
@@ -54,4 +58,14 @@ images:
   - ${_REGION}-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/${_SERVICE}:latest
 
 options:
+  # The trigger still holds the old plain values until they are removed; don't fail on them.
+  substitution_option: 'ALLOW_LOOSE'
   logging: CLOUD_LOGGING_ONLY
+
+# Keys come from Secret Manager in tl-openx, not from the trigger.
+availableSecrets:
+  secretManager:
+    - versionName: projects/tl-openx/secrets/prod-email-password/versions/latest
+      env: 'SMTP_PASS'
+    - versionName: projects/tl-openx/secrets/prod-event-automation-slack-webhook/versions/latest
+      env: 'SLACK_WEBHOOK_URL'
