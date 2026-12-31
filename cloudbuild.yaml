@@ -7,10 +7,8 @@ substitutions:
   _SMTP_HOST: mail.smtp2go.com
   _SMTP_PORT: '587'
   _SMTP_USER: iabtechlab
-  _SMTP_PASS: ''
   _EMAIL_FROM: IAB Tech Lab <support@iabtechlab.com>
   _EMAIL_TO: ''
-  _SLACK_WEBHOOK_URL: ''
 
 steps:
   # 1. Build the Docker image
@@ -33,7 +31,9 @@ steps:
       - --all-tags
       - ${_REGION}-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/${_SERVICE}
 
-  # 3. Deploy to Cloud Run — all config passed as env vars from substitutions
+  # 3. Deploy to Cloud Run — settings from substitutions; SMTP_PASS and SLACK_WEBHOOK_URL are read
+  #    by Cloud Run from Secret Manager at runtime (--set-secrets), so they show only as references.
+  #    The service account (_SA) needs roles/secretmanager.secretAccessor on those two secrets.
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     id: deploy
     waitFor: [push]
@@ -46,12 +46,15 @@ steps:
       - --region=${_REGION}
       - --service-account=${_SA}
       - --no-allow-unauthenticated
-      - --set-env-vars=^|^SPREADSHEET_ID=${_SPREADSHEET_ID}|SMTP_HOST=${_SMTP_HOST}|SMTP_PORT=${_SMTP_PORT}|SMTP_USER=${_SMTP_USER}|SMTP_PASS=${_SMTP_PASS}|EMAIL_FROM=${_EMAIL_FROM}|EMAIL_TO=${_EMAIL_TO}|SLACK_WEBHOOK_URL=${_SLACK_WEBHOOK_URL}
       - --quiet
+      - '--set-env-vars=^|^SPREADSHEET_ID=${_SPREADSHEET_ID}|SMTP_HOST=${_SMTP_HOST}|SMTP_PORT=${_SMTP_PORT}|SMTP_USER=${_SMTP_USER}|EMAIL_FROM=${_EMAIL_FROM}|EMAIL_TO=${_EMAIL_TO}'
+      - --set-secrets=SMTP_PASS=prod-email-password:latest,SLACK_WEBHOOK_URL=prod-event-automation-slack-webhook:latest
 
 images:
   - ${_REGION}-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/${_SERVICE}:$SHORT_SHA
   - ${_REGION}-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/${_SERVICE}:latest
 
 options:
+  # Lets triggers carry substitutions this file no longer declares.
+  substitution_option: 'ALLOW_LOOSE'
   logging: CLOUD_LOGGING_ONLY
